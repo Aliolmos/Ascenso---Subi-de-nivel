@@ -316,9 +316,10 @@ function cardsHTML() {
   <h3 class="cch">Tarjetas de crédito <span class="row wrap" style="gap:6px"><span class="pill">Este mes ${money(mesAll)}</span><span class="pill a">Debés ${money(all)}</span></span></h3>
   <div class="grid g2">${infos
     .map(([c, i]) => {
-      const activas = i.ps.filter(
-        (p) => ymAdd(p.m, p.n - 1) > ym || (ymAdd(p.m, p.n - 1) === ym && i.mes > 0),
-      );
+      const activas =
+        i.total > 0
+          ? i.ps.filter((p) => ymAdd(p.m, p.n - 1) > ym || (ymAdd(p.m, p.n - 1) === ym && i.mes > 0))
+          : [];
       const last = i.pays[i.pays.length - 1];
       return `<div class="cc" style="--cc:${c.color}">
       <div class="row between"><div class="row" style="gap:8px"><span class="ccdot"></span><b>${esc(c.name)}</b></div>
@@ -328,8 +329,36 @@ function cardsHTML() {
         <div class="sm ${i.late ? "bad" : i.mes && i.days <= 3 ? "acc" : "mu"}">${i.mes ? (i.late ? "Vencida desde el " + c.due : i.days === 0 ? "Vence hoy" : "Vence en " + i.days + (i.days === 1 ? " día" : " días")) : "✓ Al día"}</div></div>
         <div style="text-align:right"><div class="lbl">Deuda total</div><div class="num" style="font-size:18px">${money(i.total)}</div><div class="sm mu">En ${ymName(ymAdd(ym, 1))}: ${money(i.prox)}</div></div>
       </div>
-      ${i.mes ? `<form class="row" data-f="ccpay" data-id="${c.id}" style="margin-top:12px"><input name="v" type="number" min="1" step="any" value="${Math.round(i.mes)}"><button class="btn sm">Registrar pago</button></form>` : ""}
-      ${last ? `<div class="row between sm mu" style="margin-top:10px"><span>Último pago: ${money(last.amt)} el ${fromKey(last.d).getDate()} ${MESES[fromKey(last.d).getMonth()]}</span><button class="x" style="font-size:13px" data-a="delpay" data-id="${last.id}">deshacer</button></div>` : ""}
+      ${
+        i.total > 0
+          ? `<form class="ccpay" data-f="ccpay" data-id="${c.id}">
+        <div class="lbl">Registrar un pago</div>
+        <div class="row wrap" style="gap:6px;margin-top:6px">
+          ${i.mes > 0 ? `<button type="button" class="chip" data-a="ccfill" data-v="${Math.round(i.mes)}">Lo del mes ${money(i.mes)}</button>` : ""}
+          ${i.total > i.mes ? `<button type="button" class="chip" data-a="ccfill" data-v="${Math.round(i.total)}">Todo ${money(i.total)}</button>` : ""}
+        </div>
+        <div class="row wrap" style="gap:6px;margin-top:8px">
+          <input name="v" type="number" min="1" step="any" placeholder="Monto $" value="${Math.round(i.mes || "") || ""}" required style="flex:1;min-width:110px">
+          <input name="d" type="date" value="${dk()}" max="${dk()}" style="flex:1;min-width:130px">
+          <button class="btn sm">Pagar</button>
+        </div>
+        <label class="sm mu row" style="gap:6px;margin-top:8px"><input type="checkbox" name="tx" checked style="width:auto"> Anotarlo también como gasto en mis movimientos</label>
+      </form>`
+          : ""
+      }
+      ${
+        i.pays.length
+          ? `<details style="margin-top:10px"><summary class="sm mu">Pagos registrados (${i.pays.length}) · último ${money(last.amt)} el ${fromKey(last.d).getDate()} ${MESES[fromKey(last.d).getMonth()]}</summary>
+        <div class="list" style="margin-top:8px">${i.pays
+          .slice()
+          .reverse()
+          .map(
+            (x) =>
+              `<div class="ccrow"><div style="flex:1;min-width:0"><b>Pago</b><div class="sm mu">${fromKey(x.d).getDate()} ${MESES[fromKey(x.d).getMonth()]} ${fromKey(x.d).getFullYear()}</div></div><b class="num ok">-${money(x.amt)}</b><button class="x" data-a="delpay" data-id="${x.id}" title="Deshacer pago">×</button></div>`,
+          )
+          .join("")}</div></details>`
+          : ""
+      }
       ${
         activas.length
           ? `<div class="list" style="margin-top:12px">${activas
@@ -988,6 +1017,11 @@ document.addEventListener("click", (e) => {
   if (!el) return;
   const a = el.dataset.a,
     id = el.dataset.id;
+  if (a === "ccfill") {
+    const inp = el.closest("form").elements.v;
+    inp.value = el.dataset.v;
+    return inp.focus();
+  }
   if (a === "close") {
     if (e.target === el || el.tagName === "BUTTON") $("#modal").innerHTML = "";
     return;
@@ -1222,12 +1256,20 @@ document.addEventListener("submit", (e) => {
   if (k === "ccpay") {
     const c = S.cards.find((x) => x.id === f.dataset.id),
       amt = +v("v"),
-      debe = cardInfo(c).mes,
-      t = { id: uid(), d: dk(), desc: "Pago tarjeta " + c.name, amt, cat: "Tarjetas", type: "out" };
-    S.tx.push(t);
-    S.ccpay.push({ id: uid(), card: c.id, amt, d: dk(), tx: t.id });
-    if (amt >= debe - 1) gain(100, c.name + " al día 💳");
-    else toast("Pago registrado: " + money(amt));
+      d = /^\d{4}-\d{2}-\d{2}$/.test(v("d")) ? v("d") : dk(),
+      info = cardInfo(c);
+    if (!c || !(amt > 0)) return toast("Poné cuánto pagaste", "err");
+    if (amt > info.total + 1) return toast("Eso es más de lo que debés (" + money(info.total) + ")", "err");
+    const pay = { id: uid(), card: c.id, amt, d };
+    if (f.elements.tx && f.elements.tx.checked) {
+      const t = { id: uid(), d, desc: "Pago tarjeta " + c.name, amt, cat: "Tarjetas", type: "out" };
+      S.tx.push(t);
+      pay.tx = t.id;
+    }
+    S.ccpay.push(pay);
+    const queda = Math.max(0, info.total - amt);
+    if (info.mes > 0 && amt >= info.mes - 1) gain(100, c.name + " al día 💳");
+    else toast("Pago de " + money(amt) + " registrado. Te queda " + money(queda) + " en " + c.name);
     return commit();
   }
   if (k === "card") {

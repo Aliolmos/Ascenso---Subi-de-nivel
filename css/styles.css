@@ -1137,6 +1137,25 @@ form.row > .btn {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.ccpay {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--s1);
+}
+.ccpay .chip {
+  border: 1px solid var(--bd);
+  background: transparent;
+  color: var(--tx);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ccpay .chip:hover {
+  border-color: var(--cc);
+}
 details summary {
   cursor: pointer;
   width: fit-content;
