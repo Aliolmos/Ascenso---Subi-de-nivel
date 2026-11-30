@@ -70,6 +70,7 @@ const DEF = () => ({
   ],
   cc: [],
   ccpay: [],
+  runs: [],
 });
 
 let user = null,
@@ -422,6 +423,29 @@ function weekVol(off) {
   );
 }
 
+/* ---------- cardio: caminatas, carreras, bici ---------- */
+const CARDIO = { Caminata: "🚶", Correr: "🏃", Bici: "🚴" };
+const cardioIc = (k) => CARDIO[k] || "👟";
+const runs = () => S.runs || (S.runs = []);
+const fmtKm = (n) => (Math.round(n * 100) / 100).toLocaleString("es-AR");
+function weekKm(off, kind) {
+  const st = monday(addDays(new Date(), -7 * off)),
+    en = addDays(st, 7);
+  return sum(
+    runs().filter((r) => {
+      const d = fromKey(r.d);
+      return d >= st && d < en && (!kind || r.kind === kind);
+    }),
+    (r) => r.km,
+  );
+}
+// ritmo en min/km, ej: 6:30
+const pace = (min, km) => {
+  if (!min || !km) return "";
+  const p = min / km;
+  return Math.floor(p) + ":" + pad(Math.round((p % 1) * 60) % 60) + " min/km";
+};
+
 /* ---------- insignias ----------
    Al reiniciar la experiencia se guarda una "foto" de lo que había (S.base),
    así las insignias se vuelven a ganar solo con lo que hagas desde ese momento. */
@@ -590,7 +614,7 @@ V.inicio = () => {
       mt.filter((t) => t.type === "out"),
       (t) => t.amt,
     );
-  const trained = S.sets.some((s) => s.d === k);
+  const trained = S.sets.some((s) => s.d === k) || runs().some((r) => r.d === k);
   const mis = [
     ["Completar todos tus hábitos", ht > 0 && hd === ht],
     ["Registrar un movimiento de plata", S.tx.some((t) => t.d === k)],
@@ -778,6 +802,14 @@ V.entreno = () => {
   const g = {};
   today.forEach((s) => (g[s.ex] = g[s.ex] || []).push(s));
   const last = S.sets[S.sets.length - 1];
+  const rToday = runs().filter((r) => r.d === k),
+    lastRun = runs()[runs().length - 1],
+    days = new Set([...S.sets.map((s) => s.d), ...runs().map((r) => r.d)]).size,
+    km0 = weekKm(0),
+    km1 = weekKm(1),
+    kmWeeks = [...Array(6)].map((_, i) => ({ o: 5 - i, c: weekKm(5 - i, "Caminata"), r: weekKm(5 - i) - weekKm(5 - i, "Caminata") })),
+    kmMx = Math.max(1, ...kmWeeks.map((w) => Math.max(w.c, w.r))),
+    recentRuns = [...runs()].sort((a, b) => b.d.localeCompare(a.d)).slice(0, 10);
   return `<div class="top"><div><p>Tu evolución física, calculada en tiempo real</p><h1>Entreno</h1></div></div>
   <div class="card"><form class="row wrap" data-f="set">
     <input name="ex" list="exl" placeholder="Ejercicio" required style="flex:2;min-width:180px" value="${last ? esc(last.ex) : ""}"><datalist id="exl">${exs.map((e) => `<option value="${esc(e)}">`).join("")}</datalist>
@@ -786,14 +818,27 @@ V.entreno = () => {
     <input name="n" type="number" min="1" max="10" placeholder="Series" value="1" style="flex:1;min-width:80px">
     <button class="btn">Registrar</button></form>
     <p class="sm mu" style="margin-top:10px">Primer registro del día: +120 XP · cada serie extra: +10 XP</p></div>
+  <div class="card" style="margin-top:16px"><h3>Caminar, correr o bici <span class="pill">Esta semana ${fmtKm(km0)} km</span></h3>
+    <form class="row wrap" data-f="run">
+      <div class="seg cardseg">${Object.keys(CARDIO).map((c) => `<label><input type="radio" name="kind" value="${c}" ${(lastRun ? lastRun.kind : "Caminata") === c ? "checked" : ""}><span>${CARDIO[c]} ${c}</span></label>`).join("")}</div>
+      <input name="km" type="number" step="0.01" min="0.01" placeholder="Km" required style="flex:1;min-width:80px">
+      <input name="min" type="number" min="1" placeholder="Minutos (opcional)" style="flex:1;min-width:130px">
+      <input name="d" type="date" value="${k}" max="${k}" style="flex:1;min-width:130px">
+      <button class="btn">Registrar</button></form>
+    <p class="sm mu" style="margin-top:10px">Si es lo primero que entrenás en el día: +120 XP · si ya habías entrenado: +20 XP. Si ponés los minutos, te calculo el ritmo.</p></div>
   <div class="grid g3" style="margin-top:16px">
     <div class="card"><div class="lbl">Volumen semanal</div><div class="big">${fmt(w0)} <span class="mu" style="font-size:16px">kg</span></div><div class="sm ${w1 && w0 >= w1 ? "ok" : "mu"}">${w1 ? (w0 >= w1 ? "+" : "") + Math.round(((w0 - w1) / w1) * 100) + "% vs semana pasada" : "primera semana registrada"}</div></div>
-    <div class="card"><div class="lbl">Días entrenados</div><div class="big">${new Set(S.sets.map((s) => s.d)).size}</div><div class="sm mu">en total · ${S.sets.length} series</div></div>
+    <div class="card"><div class="lbl">Días entrenados</div><div class="big">${days}</div><div class="sm mu">en total · ${S.sets.length} series · ${fmtKm(sum(runs(), (r) => r.km))} km</div></div>
     <div class="card"><div class="lbl">Descanso</div><div class="row between"><div class="big" id="restT">${rest.left ? Math.floor(rest.left / 60) + ":" + pad(rest.left % 60) : "0:00"}</div>
       <div class="row" style="gap:4px">${[60, 90, 120, 180].map((s) => `<button class="btn g sm" data-a="rest" data-s="${s}">${s < 120 ? s + "s" : s / 60 + "m"}</button>`).join("")}</div></div></div>
   </div>
   <div class="grid g2" style="margin-top:16px;align-items:start">
-    <div class="card"><h3>Hoy</h3>${
+    <div class="card"><h3>Hoy</h3>${rToday
+      .map(
+        (r) =>
+          `<div class="row between" style="margin-bottom:12px"><b>${cardioIc(r.kind)} ${r.kind}</b><span class="pill">${fmtKm(r.km)} km${r.min ? " · " + r.min + " min" : ""}<button class="x" style="font-size:14px;padding:0 2px" data-a="delrun" data-id="${r.id}">×</button></span></div>`,
+      )
+      .join("")}${
       today.length
         ? Object.entries(g)
             .map(
@@ -801,9 +846,26 @@ V.entreno = () => {
                 `<div style="margin-bottom:12px"><div class="row between"><b>${esc(ex)}</b><span class="sm mu">${fmt(vol(ss))} kg</span></div><div class="row wrap" style="gap:6px;margin-top:6px">${ss.map((s) => `<span class="pill">${s.kg} kg × ${s.reps}<button class="x" style="font-size:14px;padding:0 2px" data-a="delset" data-id="${s.id}">×</button></span>`).join("")}</div></div>`,
             )
             .join("")
-        : '<div class="empty">Todavía no registraste nada hoy. 💪</div>'
+        : rToday.length
+          ? ""
+          : '<div class="empty">Todavía no registraste nada hoy. 💪</div>'
     }</div>
     <div class="card"><h3>Volumen por semana</h3><div class="chart">${weeks.map((w) => `<div class="c"><div class="bs"><i class="${w.o === 0 ? "e" : "p"}" style="height:${(w.v / mx) * 100}%" title="${fmt(w.v)} kg"></i></div><small>${w.o === 0 ? "Esta" : w.o === 1 ? "Pasada" : "Hace " + w.o}</small></div>`).join("")}</div></div>
+  </div>
+  <div class="grid g2" style="margin-top:16px;align-items:start">
+    <div class="card"><h3>Km por semana <span class="row sm mu" style="gap:10px;font-weight:400"><span><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--ok)"></i> Caminata</span><span><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:var(--ac2)"></i> Correr y bici</span></span></h3>
+      <div class="chart">${kmWeeks.map((w) => `<div class="c"><div class="bs"><i style="height:${(w.c / kmMx) * 100}%" title="Caminata: ${fmtKm(w.c)} km"></i><i class="o" style="height:${(w.r / kmMx) * 100}%" title="Correr y bici: ${fmtKm(w.r)} km"></i></div><small>${w.o === 0 ? "Esta" : w.o === 1 ? "Pasada" : "Hace " + w.o}</small></div>`).join("")}</div>
+      <p class="sm ${km1 && km0 >= km1 ? "ok" : "mu"}" style="margin-top:8px">${km1 ? (km0 >= km1 ? "+" : "") + Math.round(((km0 - km1) / km1) * 100) + "% de km vs semana pasada" : "Todavía no hay km de la semana pasada para comparar"}</p></div>
+    <div class="card"><h3>Últimas salidas</h3>${
+      recentRuns.length
+        ? recentRuns
+            .map(
+              (r) =>
+                `<div class="tx"><div class="ic">${cardioIc(r.kind)}</div><div class="t"><b>${r.kind} · ${fmtKm(r.km)} km</b><span class="sm mu">${fromKey(r.d).getDate()} ${MESES[fromKey(r.d).getMonth()]}${r.min ? " · " + r.min + " min · " + pace(r.min, r.km) : ""}</span></div><button class="x" data-a="delrun" data-id="${r.id}">×</button></div>`,
+            )
+            .join("")
+        : '<div class="empty">Registrá tu primera caminata o salida a correr arriba.</div>'
+    }</div>
   </div>
   <div class="card" style="margin-top:16px"><h3>Récords personales <span class="sm mu" style="font-weight:400">1RM estimado</span></h3>${prs.length ? `<div class="grid g4">${prs.map((p) => `<div style="background:var(--s2);border-radius:12px;padding:12px"><div class="sm mu">${esc(p.ex)}</div><div class="num" style="font-size:22px;font-weight:700">${Math.round(p.rm)} kg</div><div class="sm mu">${p.kg} kg × ${p.reps}</div></div>`).join("")}</div>` : '<div class="empty">Tus récords aparecen acá cuando registres series.</div>'}</div>`;
 };
@@ -935,7 +997,8 @@ V.logros = () => {
   const earn = [
     ["Completar un hábito", "+50"],
     ["Día perfecto (todos los hábitos)", "+150"],
-    ["Registrar entreno (primer del día)", "+120"],
+    ["Registrar entreno o cardio (primer del día)", "+120"],
+    ["Sumar una caminata o carrera", "+20"],
     ["Sesión de foco 50 min", "+80"],
     ["Sesión de foco 25 min", "+40"],
     ["Terminar una tarea", "+30"],
@@ -1077,6 +1140,10 @@ document.addEventListener("click", (e) => {
     });
   if (a === "deltx") {
     S.tx = S.tx.filter((t) => t.id !== id);
+    return commit();
+  }
+  if (a === "delrun") {
+    S.runs = runs().filter((r) => r.id !== id);
     return commit();
   }
   if (a === "delset") {
@@ -1325,6 +1392,17 @@ document.addEventListener("submit", (e) => {
     const first = !S.sets.some((s) => s.d === d);
     for (let i = 0; i < n; i++) S.sets.push({ id: uid(), d, ex, kg, reps });
     gain(first ? 120 : 10 * n, first ? "Entreno registrado" : n + " serie" + (n > 1 ? "s" : ""));
+    return commit();
+  }
+  if (k === "run") {
+    const km = +v("km"),
+      min = Math.round(+v("min")) || 0,
+      d = /^\d{4}-\d{2}-\d{2}$/.test(v("d")) ? v("d") : dk(),
+      kind = (f.querySelector("input[name=kind]:checked") || {}).value || "Caminata";
+    if (!(km > 0)) return toast("Poné cuántos km hiciste", "err");
+    const first = !S.sets.some((s) => s.d === d) && !runs().some((r) => r.d === d);
+    runs().push({ id: uid(), d, kind, km, min });
+    gain(first ? 120 : 20, cardioIc(kind) + " " + kind + " · " + fmtKm(km) + " km");
     return commit();
   }
   if (k === "goal") {

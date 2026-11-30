@@ -709,6 +709,34 @@ form.row > .btn {
   background: var(--s3);
   color: var(--tx);
 }
+.cardseg {
+  flex-wrap: nowrap;
+  flex: 0 0 auto;
+}
+.cardseg label {
+  cursor: pointer;
+}
+.cardseg input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.cardseg span {
+  display: block;
+  padding: 7px 13px;
+  border-radius: 10px;
+  color: var(--mu);
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.cardseg input:checked + span {
+  background: var(--s3);
+  color: var(--tx);
+}
+.cardseg input:focus-visible + span {
+  outline: 2px solid var(--ac);
+}
 .badge {
   text-align: center;
   padding: 18px 10px;

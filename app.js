@@ -234,7 +234,7 @@ const CATS = {
 };
 const INC_RE =
   /cobr|sueldo|ingres|gan[eé]|me pagaron|recib|venta|vend[ií]|freelance|aguinaldo|cliente|transferencia de/i;
-const catIcon = (c) => (c === "Ingreso" ? "💰" : (CATS[c] || CATS.Otros)[0]);
+const catIcon = (c) => (c === "Ingreso" ? "💰" : c === "Ajuste" ? "⚖️" : (CATS[c] || CATS.Otros)[0]);
 function parseTx(t, cat) {
   const m = t.replace(/\$/g, "").match(/\d[\d.,]*/);
   if (!m) return null;
@@ -264,6 +264,8 @@ function parseTx(t, cat) {
   return { id: uid(), d: dk(), desc, amt, cat: c, type };
 }
 const monthTx = (ym) => S.tx.filter((t) => t.d.startsWith(ym));
+// cuánto suma o resta cada movimiento al saldo ("adj" = ajuste de saldo, ya viene con signo)
+const txVal = (t) => (t.type === "in" ? t.amt : t.type === "adj" ? t.amt : -t.amt);
 const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
 
 /* ---------- tarjetas de crédito ---------- */
@@ -700,7 +702,10 @@ V.finanzas = () => {
       mt.filter((t) => t.type === "out"),
       (t) => t.amt,
     );
-  const bal = sum(S.tx, (t) => (t.type === "in" ? t.amt : -t.amt));
+  const bal = sum(S.tx, txVal),
+    allIn = sum(S.tx.filter((t) => t.type === "in"), (t) => t.amt),
+    allOut = sum(S.tx.filter((t) => t.type === "out"), (t) => t.amt),
+    allAdj = sum(S.tx.filter((t) => t.type === "adj"), (t) => t.amt);
   const pm = new Date(now.getFullYear(), now.getMonth() - 1, 1),
     pym = pm.getFullYear() + "-" + pad(pm.getMonth() + 1);
   const pout = sum(
@@ -737,7 +742,9 @@ V.finanzas = () => {
     .join("")}</select>
   <button class="btn">Registrar · +10 XP</button></form></div>
   <div class="grid g4" style="margin-top:16px">
-    <div class="card"><div class="lbl">Saldo total</div><div class="big ${bal < 0 ? "bad" : ""}">${money(bal)}</div><div class="sm mu">todo lo registrado</div></div>
+    <div class="card"><div class="row between"><div class="lbl">Saldo total</div><button class="link sm" data-a="baledit">Corregir</button></div><div class="big ${bal < 0 ? "bad" : ""}">${money(bal)}</div>
+      <div class="sm mu">Ingresos ${money(allIn)} − gastos ${money(allOut)}${allAdj ? " " + (allAdj > 0 ? "+" : "−") + " ajustes " + money(Math.abs(allAdj)) : ""}</div>
+      <form data-f="bal" id="balF" style="display:none;margin-top:10px"><label class="sm mu">¿Cuánto tenés hoy en realidad?</label><div class="row" style="gap:6px;margin-top:4px"><input name="v" type="number" step="any" placeholder="Ej: 226683" required style="flex:1;min-width:0"><button class="btn sm">Listo</button></div><p class="sm mu" style="margin-top:6px">Se agrega un ajuste para que el saldo coincida. No cuenta como ingreso ni gasto del mes.</p></form></div>
     <div class="card"><div class="lbl">Ingresos del mes</div><div class="big ok">${money(inc)}</div><div class="sm mu">${MESES_L[now.getMonth()]}</div></div>
     <div class="card"><div class="lbl">Gastos del mes</div><div class="big">${money(out)}</div><div class="sm ${pout && out > pout ? "bad" : "mu"}">${pout ? (out > pout ? "+" : "") + Math.round(((out - pout) / pout) * 100) + "% vs mes anterior" : "sin datos del mes anterior"}</div></div>
     <div class="card"><div class="lbl">Presupuesto</div>${S.budget ? `<div class="big">${Math.round((out / S.budget) * 100)}%</div><div class="bar ${out > S.budget ? "" : ""}" style="margin-top:8px"><b style="width:${Math.min(100, (out / S.budget) * 100)}%;${out > S.budget ? "background:var(--bad)" : ""}"></b></div><div class="sm mu" style="margin-top:6px">de ${money(S.budget)}</div>` : `<p class="sm mu" style="margin-top:8px">Definí un tope mensual en <a href="#ajustes" style="color:var(--ac)">Ajustes</a>.</p>`}</div>
@@ -748,7 +755,7 @@ V.finanzas = () => {
       <div class="chart">${months.map((m) => `<div class="c"><div class="bs"><i style="height:${(m.i / mx) * 100}%" title="${money(m.i)}"></i><i class="o" style="height:${(m.o / mx) * 100}%" title="${money(m.o)}"></i></div><small>${m.l}</small></div>`).join("")}</div></div>
     <div class="card"><h3>Gastos por categoría</h3>${cl.length ? cl.map(([c, v]) => `<div style="margin-bottom:12px"><div class="row between sm"><span>${catIcon(c)} ${c}</span><span class="mu">${money(v)} · ${Math.round((v / out) * 100)}%</span></div><div class="bar v" style="margin-top:6px"><b style="width:${(v / out) * 100}%"></b></div></div>`).join("") : '<div class="empty">Todavía no hay gastos este mes.</div>'}</div>
   </div>
-  <div class="card" style="margin-top:16px"><h3>Movimientos recientes</h3>${recent.length ? recent.map((t) => `<div class="tx"><div class="ic">${catIcon(t.cat)}</div><div class="t"><b>${esc(t.desc)}</b><span class="sm mu">${t.cat} · ${fromKey(t.d).getDate()} ${MESES[fromKey(t.d).getMonth()]}</span></div><b class="num ${t.type === "in" ? "ok" : ""}">${t.type === "in" ? "+" : "-"}${money(t.amt)}</b><button class="x" data-a="deltx" data-id="${t.id}">×</button></div>`).join("") : '<div class="empty">Registrá tu primer movimiento arriba. Escribilo como te salga: "uber 3500", "pagué la luz 18000".</div>'}</div>`;
+  <div class="card" style="margin-top:16px"><h3>Movimientos recientes</h3>${recent.length ? recent.map((t) => `<div class="tx"><div class="ic">${catIcon(t.cat)}</div><div class="t"><b>${esc(t.desc)}</b><span class="sm mu">${t.cat} · ${fromKey(t.d).getDate()} ${MESES[fromKey(t.d).getMonth()]}</span></div><b class="num ${txVal(t) > 0 ? "ok" : ""}">${txVal(t) > 0 ? "+" : "-"}${money(Math.abs(txVal(t)))}</b><button class="x" data-a="deltx" data-id="${t.id}">×</button></div>`).join("") : '<div class="empty">Registrá tu primer movimiento arriba. Escribilo como te salga: "uber 3500", "pagué la luz 18000".</div>'}</div>`;
 };
 
 let rest = { left: 0, int: null };
@@ -1017,6 +1024,11 @@ document.addEventListener("click", (e) => {
   if (!el) return;
   const a = el.dataset.a,
     id = el.dataset.id;
+  if (a === "baledit") {
+    const f = $("#balF");
+    f.style.display = f.style.display === "none" ? "block" : "none";
+    return f.elements.v.focus();
+  }
   if (a === "ccfill") {
     const inp = el.closest("form").elements.v;
     inp.value = el.dataset.v;
@@ -1270,6 +1282,16 @@ document.addEventListener("submit", (e) => {
     const queda = Math.max(0, info.total - amt);
     if (info.mes > 0 && amt >= info.mes - 1) gain(100, c.name + " al día 💳");
     else toast("Pago de " + money(amt) + " registrado. Te queda " + money(queda) + " en " + c.name);
+    return commit();
+  }
+  if (k === "bal") {
+    const real = +v("v"),
+      now = sum(S.tx, txVal),
+      diff = Math.round((real - now) * 100) / 100;
+    if (!isFinite(real) || v("v") === "") return toast("Poné cuánto tenés", "err");
+    if (!diff) return toast("Tu saldo ya está bien ✓");
+    S.tx.push({ id: uid(), d: dk(), desc: "Ajuste de saldo", amt: diff, cat: "Ajuste", type: "adj" });
+    toast("Saldo corregido a " + money(real));
     return commit();
   }
   if (k === "card") {
